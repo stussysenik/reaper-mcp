@@ -1,0 +1,20 @@
+{
+  "name": "reaper-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic music factory + muscle-memory practice + agentic outcome loop for REAPER DAW, exposed as an MCP server. Constructive (positive-space) music-theory core with Lean4-verified steps.",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test ts/**/*.test.ts",
+    "verify": "bash verify.sh",
+    "mcp": "node --experimental-strip-types mcp/reaper/server.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

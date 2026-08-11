@@ -1,0 +1,8 @@
+name = "reaper"
+version = "0.1.0"
+keywords = ["math", "music"]
+
+[dependencies]
+
+[targets]
+reaper = { srcDir = "src" }

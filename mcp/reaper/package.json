@@ -1,0 +1,9 @@
+{
+  "name": "reaper-mcp-server",
+  "private": true,
+  "type": "module",
+  "description": "MCP transport for the reaper deterministic music factory. Exposes the constructive core, factory, muscle-memory engine, and agentic loop as MCP tools. Mechanics live in ts/; this package is only the transport.",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0"
+  }
+}
