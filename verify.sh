@@ -51,6 +51,16 @@ if (failures > 0) { console.error(failures + ' non-deterministic seeds'); proces
 console.log('100 seeds deterministic');
 "
 
+# Layer 2c: eval + telemetry gate (data evals, outcome engineering)
+check "eval dataset (outcome checks)" node --experimental-strip-types scripts/eval.ts
+
+# Layer 2d: intent + kernel + eval + session unit suites
+check "intent + kernel + eval + session tests" \
+  node --experimental-strip-types --test ts/intent/*.test.ts ts/kernel/*.test.ts ts/eval/*.test.ts ts/session/*.test.ts
+
+# Layer 2e: pair-programming session (infinite replayable history + chain proof)
+check "session ledger (replay + chain integrity)" node --experimental-strip-types scripts/session.ts >/dev/null
+
 # Layer 3: Lean4 proofs (only when lean is available)
 if command -v lake >/dev/null 2>&1; then
   check "Lean4 proofs (lake build)" bash -c "cd lean4 && lake build"
