@@ -16,6 +16,12 @@ import { parseMidiNote, parsePitchClass, pitchClassName, type PitchClass, type M
 import { type Duration, QUARTER_TICKS, EIGHTH_TICKS, TICKS_PER_QUARTER } from '../../ts/music/duration.ts';
 import { tempoRamp, scaleRun, compareTake, recallDrill } from '../../ts/memory/drill.ts';
 import { runGoal, type Goal } from '../../ts/agent/agent.ts';
+import { list as listKernels, get as getKernel, has as hasKernel } from '../../ts/kernel/registry.ts';
+import { parseIntent } from '../../ts/intent/parse.ts';
+import { executeProse } from '../../ts/intent/execute.ts';
+import { createSession, say, replay, verifyChain, branchAt, transcript, type Session } from '../../ts/session/session.ts';
+import { evaluate } from '../../ts/eval/runner.ts';
+import { EVAL_DATASET } from '../../ts/eval/dataset.ts';
 
 const server = new Server(
   { name: 'reaper', version: '0.1.0' },
@@ -184,6 +190,142 @@ tool('agent.run', 'Run an outcome-driven goal determinously. Returns steps + res
   if (typeof a.goal !== 'object' || a.goal === null) return { error: 'goal must be an object' };
   const res = runGoal(a.goal as Goal);
   return res;
+});
+
+// ── Kernel tools (closed registry) ─────────────────────────────────────────────
+
+tool('kernel.list', 'List every registered kernel and its closed operation set. Adding a domain registers it here; nothing else changes.', {
+}, () => {
+  return listKernels().map((k) => ({
+    name: k.name,
+    description: k.description,
+    operations: k.operations.map((o) => ({ name: o.name, description: o.description })),
+  }));
+});
+
+tool('kernel.describe', 'Describe one kernel: its operations and shape. Refuses if the kernel is not registered.', {
+  name: { type: 'string' },
+}, (a) => {
+  const name = str(a.name);
+  if (!hasKernel(name)) return { error: `no kernel '${name}'` };
+  const k = getKernel(name)!;
+  return {
+    name: k.name,
+    description: k.description,
+    operations: k.operations.map((o) => ({ name: o.name, description: o.description })),
+  };
+});
+
+// ── Intent tools (NLP → verified Intent) ───────────────────────────────────────
+
+tool('intent.parse', 'Parse English prose into a verified Intent, or return a named refusal. Gate 2 validates against the kernel registry. Does NOT execute.', {
+  prose: { type: 'string' },
+}, (a) => {
+  const res = parseIntent(str(a.prose));
+  if (!res.ok) return { ok: false, refusal: res.refusal };
+  return { ok: true, intent: res.intent };
+});
+
+tool('intent.run', 'One-shot: parse prose → validate → execute, deterministically. Returns the serialized result or a named refusal.', {
+  prose: { type: 'string' },
+}, (a) => {
+  const res = executeProse(str(a.prose));
+  if (!res.ok) return { ok: false, refusal: res.refusal };
+  return { ok: true, value: res.value, intent: res.intent };
+});
+
+// ── Session tools (infinite append-only ledger) ─────────────────────────────────
+
+interface SessionEntry {
+  session: Session;
+}
+const sessions = new Map<string, SessionEntry>();
+let sessionCounter = 0;
+
+function sid(): string {
+  sessionCounter += 1;
+  return `s${sessionCounter}`;
+}
+
+tool('session.create', 'Create a new empty pair-programming session (infinite append-only ledger). Returns its id.', {
+}, () => {
+  const id = sid();
+  sessions.set(id, { session: createSession() });
+  const s = sessions.get(id)!;
+  return { id, state: s.session.state };
+});
+
+tool('session.say', 'Append a producer utterance to a session: executes the prose deterministically, records an immutable hashed step, returns the new step + state. This is the only way a session grows.', {
+  id: { type: 'string' },
+  prose: { type: 'string' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  const next = say(e.session, str(a.prose), executeProse);
+  sessions.set(id, { session: next });
+  const ledger = next.state.ledger;
+  const step = ledger[ledger.length - 1]!;
+  return { id, step, state: next.state };
+});
+
+tool('session.state', 'Read a session current state: ledger length, ok/error counts, chain head.', {
+  id: { type: 'string' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  return { id, state: e.session.state };
+});
+
+tool('session.verify', 'Integrity proof: walk the hash chain and confirm no step was tampered with. Returns the first broken index, or -1 if intact.', {
+  id: { type: 'string' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  const broken = verifyChain(e.session);
+  return { id, intact: broken === -1, brokenIndex: broken };
+});
+
+tool('session.branch', 'Fork a session from step index i: returns a new session containing only steps [0, i), ready to diverge. Pure — the original is untouched.', {
+  id: { type: 'string' },
+  index: { type: 'number', description: 'Exclusive cutoff: keep steps [0, index)' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  const cut = Math.max(0, Math.floor(num(a.index)));
+  const fork = branchAt(e.session, cut);
+  const nid = sid();
+  sessions.set(nid, { session: fork });
+  return { id: nid, branchedFrom: id, index: cut, state: fork.state };
+});
+
+tool('session.replay', 'Deterministic replay: fold the ledger from scratch and confirm the derived head matches the recorded head. Proves determinism.', {
+  id: { type: 'string' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  const replayed = replay(e.session);
+  return { id, deterministic: replayed.head === e.session.state.head, head: replayed.head };
+});
+
+tool('session.transcript', 'Flat, serializable transcript of a session for UIs/persistence: seq, prose, operation, ok, refusal, hash per step.', {
+  id: { type: 'string' },
+}, (a) => {
+  const id = str(a.id);
+  const e = sessions.get(id);
+  if (e === undefined) return { error: `no session '${id}'` };
+  return { id, transcript: transcript(e.session) };
+});
+
+// ── Eval tool (outcome-engineered gate) ─────────────────────────────────────────
+
+tool('eval.run', 'Run the bundled outcome-engineered eval dataset deterministically. Returns the report; a failing check sets allPassed=false (the gate exits non-zero).', {
+}, () => {
+  return evaluate(EVAL_DATASET);
 });
 
 // ── Wire up ────────────────────────────────────────────────────────────────────

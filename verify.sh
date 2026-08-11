@@ -59,7 +59,11 @@ check "intent + kernel + eval + session tests" \
   node --experimental-strip-types --test ts/intent/*.test.ts ts/kernel/*.test.ts ts/eval/*.test.ts ts/session/*.test.ts
 
 # Layer 2e: pair-programming session (infinite replayable history + chain proof)
-check "session ledger (replay + chain integrity)" node --experimental-strip-types scripts/session.ts >/dev/null
+check "session ledger (replay + chain integrity)" node --experimental-strip-types scripts/session.ts
+
+# Layer 2f: MCP server integration (boot over stdio, exercise new-layer tools)
+check "MCP server integration (kernel/intent/session/eval)" \
+  node --experimental-strip-types --test mcp/reaper/server.test.ts
 
 # Layer 3: Lean4 proofs (only when lean is available)
 if command -v lake >/dev/null 2>&1; then
