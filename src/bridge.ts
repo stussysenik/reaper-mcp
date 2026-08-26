@@ -112,6 +112,11 @@ export async function evalLua(code: string, timeoutMs = REQUEST_TIMEOUT_MS): Pro
   }
 }
 
+/** Close the bridge socket so one-shot commands can drain streams and exit cleanly. */
+export function closeBridge(): void {
+  if (sock) { const s = sock; sock = null; s.destroy(); }
+}
+
 /* ---------------------------------------------------------- lua codegen -- */
 
 /** Escape a JS string into a single-quoted Lua literal. */
